@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>4D Tesseract Shader</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: #000;
+            overflow: hidden;
+            font-family: 'Courier New', monospace;
+        }
+        #container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        #controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #00ff88;
+            z-index: 100;
+            font-size: 12px;
+        }
+        .control-group {
+            margin-bottom: 10px;
+        }
+        label {
+            display: inline-block;
+            width: 120px;
+        }
+        input[type="range"] {
+            width: 150px;
+        }
+        canvas {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <canvas id="canvas"></canvas>
+        <div id="controls">
+            <div class="control-group">
+                <label>4D Rotation XY:</label>
+                <input type="range" id="rotXY" min="0" max="628" value="0">
+            </div>
+            <div class="control-group">
+                <label>4D Rotation XZ:</label>
+                <input type="range" id="rotXZ" min="0" max="628" value="0">
+            </div>
+            <div class="control-group">
+                <label>4D Rotation XW:</label>
+                <input type="range" id="rotXW" min="0" max="628" value="100">
+            </div>
+            <div class="control-group">
+                <label>4D Rotation YZ:</label>
+                <input type="range" id="rotYZ" min="0" max="628" value="0">
+            </div>
+            <div class="control-group">
+                <label>4D Rotation YW:</label>
+                <input type="range" id="rotYW" min="0" max="628" value="150">
+            </div>
+            <div class="control-group">
+                <label>4D Rotation ZW:</label>
+                <input type="range" id="rotZW" min="0" max="628" value="200">
+            </div>
+            <div class="control-group">
+                <label>W Distance:</label>
+                <input type="range" id="wDist" min="200" max="800" value="400">
+            </div>
+            <div class="control-group">
+                <label>Auto Rotate:</label>
+                <input type="checkbox" id="autoRotate" checked>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Controls
+        const rotXY = document.getElementById('rotXY');
+        const rotXZ = document.getElementById('rotXZ');
+        const rotXW = document.getElementById('rotXW');
+        const rotYZ = document.getElementById('rotYZ');
+        const rotYW = document.getElementById('rotYW');
+        const rotZW = document.getElementById('rotZW');
+        const wDist = document.getElementById('wDist');
+        const autoRotate = document.getElementById('autoRotate');
+
+        function resizeCanvas() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // 4D Tesseract vertices (hypercube)
+        const vertices4D = [];
+        for (let i = 0; i < 16; i++) {
+            vertices4D.push([
+                (i & 1) ? 1 : -1,      // x
+                (i & 2) ? 1 : -1,      // y
+                (i & 4) ? 1 : -1,      // z
+                (i & 8) ? 1 : -1       // w
+            ]);
+        }
+
+        // Tesseract edges (connecting vertices)
+        const edges = [];
+        for (let i = 0; i < 16; i++) {
+            for (let j = i + 1; j < 16; j++) {
+                let diff = 0;
+                for (let k = 0; k < 4; k++) {
+                    if (vertices4D[i][k] !== vertices4D[j][k]) diff++;
+                }
+                if (diff === 1) edges.push([i, j]);
+            }
+        }
+
+        // 4D rotation matrices
+        function rotationMatrix4D(xy, xz, xw, yz, yw, zw) {
+            const cos = Math.cos, sin = Math.sin;
+            
+            // Individual rotation matrices
+            const Rxy = [
+                [cos(xy), -sin(xy), 0, 0],
+                [sin(xy), cos(xy), 0, 0],
+                [0, 0, 1, 0],
+                [0, 0, 0, 1]
+            ];
+            
+            const Rxz = [
+                [cos(xz), 0, -sin(xz), 0],
+                [0, 1, 0, 0],
+                [sin(xz), 0, cos(xz), 0],
+                [0, 0, 0, 1]
+            ];
+            
+            const Rxw = [
+                [cos(xw), 0, 0, -sin(xw)],
+                [0, 1, 0, 0],
+                [0, 0, 1, 0],
+                [sin(xw), 0, 0, cos(xw)]
+            ];
+            
+            const Ryz = [
+                [1, 0, 0, 0],
+                [0, cos(yz), -sin(yz), 0],
+                [0, sin(yz), cos(yz), 0],
+                [0, 0, 0, 1]
+            ];
+            
+            const Ryw = [
+                [1, 0, 0, 0],
+                [0, cos(yw), 0, -sin(yw)],
+                [0, 0, 1, 0],
+                [0, sin(yw), 0, cos(yw)]
+            ];
+            
+            const Rzw = [
+                [1, 0, 0, 0],
+                [0, 1, 0, 0],
+                [0, 0, cos(zw), -sin(zw)],
+                [0, 0, sin(zw), cos(zw)]
+            ];
+            
+            // Multiply matrices: Rxy * Rxz * Rxw * Ryz * Ryw * Rzw
+            return multiplyMatrices(multiplyMatrices(multiplyMatrices(multiplyMatrices(multiplyMatrices(Rxy, Rxz), Rxw), Ryz), Ryw), Rzw);
+        }
+
+        function multiplyMatrices(a, b) {
+            const result = Array(4).fill().map(() => Array(4).fill(0));
+            for (let i = 0; i < 4; i++) {
+                for (let j = 0; j < 4; j++) {
+                    for (let k = 0; k < 4; k++) {
+                        result[i][j] += a[i][k] * b[k][j];
+                    }
+                }
+            }
+            return result;
+        }
+
+        function multiplyMatrixVector(matrix, vector) {
+            const result = [0, 0, 0, 0];
+            for (let i = 0; i < 4; i++) {
+                for (let j = 0; j < 4; j++) {
+                    result[i] += matrix[i][j] * vector[j];
+                }
+            }
+            return result;
+        }
+
+        // 4D to 3D projection
+        function project4Dto3D(point4D, distance) {
+            const w = point4D[3] + distance;
+            const scale = distance / w;
+            return [
+                point4D[0] * scale,
+                point4D[1] * scale,
+                point4D[2] * scale
+            ];
+        }
+
+        // 3D to 2D projection
+        function project3Dto2D(point3D, fov = 400) {
+            const z = point3D[2] + 8;
+            const scale = fov / z;
+            return [
+                point3D[0] * scale + canvas.width / 2,
+                point3D[1] * scale + canvas.height / 2,
+                z
+            ];
+        }
+
+        function getEdgeColor(depth, maxDepth, minDepth) {
+            const normalized = (depth - minDepth) / (maxDepth - minDepth);
+            const intensity = 1 - normalized;
+            
+            // Color based on depth - closer edges are brighter
+            const r = Math.floor(255 * intensity * 0.3);
+            const g = Math.floor(255 * intensity * 0.8);
+            const b = Math.floor(255 * intensity * 1.0);
+            const a = 0.3 + 0.7 * intensity;
+            
+            return `rgba(${r}, ${g}, ${b}, ${a})`;
+        }
+
+        function render() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Get rotation angles
+            const angles = {
+                xy: rotXY.value / 100,
+                xz: rotXZ.value / 100,
+                xw: rotXW.value / 100,
+                yz: rotYZ.value / 100,
+                yw: rotYW.value / 100,
+                zw: rotZW.value / 100
+            };
+
+            // Create rotation matrix
+            const rotMatrix = rotationMatrix4D(angles.xy, angles.xz, angles.xw, angles.yz, angles.yw, angles.zw);
+
+            // Transform and project vertices
+            const projectedVertices = [];
+            const depths = [];
+            
+            for (let i = 0; i < vertices4D.length; i++) {
+                const rotated4D = multiplyMatrixVector(rotMatrix, vertices4D[i]);
+                const projected3D = project4Dto3D(rotated4D, wDist.value / 100);
+                const projected2D = project3Dto2D(projected3D);
+                
+                projectedVertices.push(projected2D);
+                depths.push(projected2D[2]);
+            }
+
+            // Get depth range for coloring
+            const minDepth = Math.min(...depths);
+            const maxDepth = Math.max(...depths);
+
+            // Draw edges
+            const edgeDepths = [];
+            edges.forEach(edge => {
+                const v1 = projectedVertices[edge[0]];
+                const v2 = projectedVertices[edge[1]];
+                const avgDepth = (v1[2] + v2[2]) / 2;
+                edgeDepths.push({ edge, depth: avgDepth, v1, v2 });
+            });
+
+            // Sort edges by depth (back to front)
+            edgeDepths.sort((a, b) => b.depth - a.depth);
+
+            edgeDepths.forEach(({ edge, depth, v1, v2 }) => {
+                const color = getEdgeColor(depth, maxDepth, minDepth);
+                
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 2 + (1 - (depth - minDepth) / (maxDepth - minDepth)) * 2;
+                ctx.lineCap = 'round';
+                
+                // Add glow effect
+                ctx.shadowColor = color;
+                ctx.shadowBlur = 5;
+                
+                ctx.beginPath();
+                ctx.moveTo(v1[0], v1[1]);
+                ctx.lineTo(v2[0], v2[1]);
+                ctx.stroke();
+                
+                ctx.shadowBlur = 0;
+            });
+
+            // Draw vertices
+            projectedVertices.forEach((vertex, i) => {
+                const depth = depths[i];
+                const normalized = (depth - minDepth) / (maxDepth - minDepth);
+                const intensity = 1 - normalized;
+                const radius = 2 + intensity * 4;
+                
+                const r = Math.floor(255 * intensity * 0.5);
+                const g = Math.floor(255 * intensity * 0.9);
+                const b = Math.floor(255 * intensity * 1.0);
+                
+                ctx.fillStyle = `rgba(${r}, ${g}, ${b}, ${0.8 * intensity + 0.2})`;
+                ctx.shadowColor = `rgba(${r}, ${g}, ${b}, 0.8)`;
+                ctx.shadowBlur = 10;
+                
+                ctx.beginPath();
+                ctx.arc(vertex[0], vertex[1], radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                ctx.shadowBlur = 0;
+            });
+        }
+
+        let animationId;
+        let time = 0;
+
+        function animate() {
+            if (autoRotate.checked) {
+                time += 0.01;
+                rotXW.value = Math.sin(time) * 314 + 314;
+                rotYW.value = Math.cos(time * 1.3) * 314 + 314;
+                rotZW.value = Math.sin(time * 0.7) * 314 + 314;
+                rotXY.value = Math.cos(time * 0.5) * 100 + 100;
+                rotYZ.value = Math.sin(time * 0.8) * 100 + 100;
+            }
+            
+            render();
+            animationId = requestAnimationFrame(animate);
+        }
+
+        // Start animation
+        animate();
+
+        // Manual control listeners
+        [rotXY, rotXZ, rotXW, rotYZ, rotYW, rotZW, wDist].forEach(control => {
+            control.addEventListener('input', () => {
+                if (!autoRotate.checked) render();
+            });
+        });
+
+        autoRotate.addEventListener('change', () => {
+            if (!autoRotate.checked && animationId) {
+                cancelAnimationFrame(animationId);
+                render();
+            } else {
+                animate();
+            }
+        });
+    </script>
+</body>
+</html>
